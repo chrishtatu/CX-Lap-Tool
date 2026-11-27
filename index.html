@@ -249,7 +249,8 @@ body.printing .wrap{width:700px;max-width:700px;margin:0;padding:0}
 
   <div id="drop" class="card drop">
     <p class="big">Drop one or more .fit files here</p>
-    <p>or <label class="filebtn">choose files<input type="file" id="file" accept=".fit,.FIT" multiple hidden></label></p>
+    <p class="note">A report you saved earlier with "Save report as HTML" works too, including one saved by an older version: it opens here with your sections.</p>
+    <p>or <label class="filebtn">choose files<input type="file" id="file" accept=".fit,.FIT,.html,.htm" multiple hidden></label></p>
     <p class="note">Several files from the same race and course (different riders) can be compared side by side.</p>
     <p class="note">Everything runs inside this page: your file is not uploaded anywhere, and it works offline.<br>The race start and finish are found from your power (standing still, then a big jump; the last big effort before you stop pedaling), and the lap line is where you started. You can change all three in Settings.</p>
     <p class="err" id="err"></p>
@@ -285,6 +286,15 @@ body.printing .wrap{width:700px;max-width:700px;margin:0;padding:0}
       <span class="lbl">Lap line:</span><span class="note" id="lapnote"></span>
       <button id="pickline">Pick lap line on map</button>
       <button id="lineauto">Use start position</button>
+    </div>
+    <div class="row-flex" id="llnudge" style="margin-top:6px">
+      <span class="lbl">Nudge the lap line along the course:</span>
+      <button data-ll="-10"></button><button data-ll="-1"></button><button data-ll="1"></button><button data-ll="10"></button>
+      <span class="note">Each press moves it along the course and re-runs the analysis.</span>
+    </div>
+    <div class="row-flex" id="lap1row" style="margin-top:6px" hidden>
+      <label><input type="checkbox" id="lap1line"> Lap 1 starts at the lap line</label>
+      <span class="note">The grid is before the line: cut the run-in off lap 1 (shown separately), or keep it in lap 1 with an estimated lap time.</span>
     </div>
     <div class="row-flex" style="margin-top:10px">
       <span class="lbl">Lap splitting:</span>
@@ -333,7 +343,7 @@ body.printing .wrap{width:700px;max-width:700px;margin:0;padding:0}
             <option value="speed">Typical speed</option>
           </select></label>
           <label class="lbl" id="maplapwrap">Lap <select id="maplap"></select></label>
-          <span class="seg" title="Ctrl + scroll to zoom, drag empty space to pan"><button id="mz-in">+</button><button id="mz-out">−</button><button id="mz-fit">Fit</button></span>
+          <span class="seg" title="Ctrl + scroll to zoom; drag empty space, or Shift + drag anywhere, to pan"><button id="mz-in">+</button><button id="mz-out">−</button><button id="mz-fit">Fit</button></span>
           <span class="note" id="mzinfo"></span>
           <button id="mappick" class="noprint" title="Click a point on the course you pass exactly once per lap; laps are timed from there">Move lap line</button>
           <label class="lbl noprint" title="Shows satellite imagery under the course. The imagery is loaded from Esri over the internet, which tells their servers roughly where the course is; everything else stays in this page."><input type="checkbox" id="mapsat"> Satellite</label>
@@ -343,7 +353,7 @@ body.printing .wrap{width:700px;max-width:700px;margin:0;padding:0}
         <svg id="map"></svg>
         <div class="legendbar" id="maplegend"></div>
         <div id="replaygaps" class="noprint scroll" style="margin-top:6px"></div>
-        <p class="hint" id="maphint"><span class="mousehint">Click a section or a corner dot to see details and zoom the charts below. Arrows show riding direction. Ctrl + scroll zooms the map; drag empty space to pan.</span><span class="touchhint">Tap a section or corner to see details. Arrows show riding direction. Pinch to zoom (or use + and −); once zoomed in, drag with one finger to move around. At full view a one-finger swipe scrolls the page.</span></p>
+        <p class="hint" id="maphint"><span class="mousehint">Click a section or a corner dot to see details and zoom the charts below. Arrows show riding direction. Ctrl + scroll zooms the map, Shift + drag moves it; drag empty space to pan.</span><span class="touchhint">Tap a section or corner to see details. Arrows show riding direction. Pinch to zoom (or use + and −); once zoomed in, drag with one finger to move around. At full view a one-finger swipe scrolls the page.</span></p>
       </div>
       <div class="card" id="detail"></div>
     </div>
@@ -411,7 +421,7 @@ body.printing .wrap{width:700px;max-width:700px;margin:0;padding:0}
   </aside>
 </div>
 <div class="tooltip" id="tip"></div>
-<input type="file" id="importfile" accept=".json" hidden>
+<input type="file" id="importfile" accept=".json,.html,.htm" hidden>
 
 <script id="app">
 (function(){
@@ -850,7 +860,8 @@ function analyzeCore(R,opt){
     zones.forEach(z=>{for(let j=0;j<s.length;j++){if(L.sg[j]>=z.z0&&L.sg[j]<=z.z1&&L.sh[j]>=z.z0-30&&L.sh[j]<=z.z1+30)s[j]=L.sg[j];}});
     s=cummax(s).map((v,j)=>v+j*1e-6);
     let tg=tgFrom(L.idx,s);
-    const tstart=k===0?rs:tg[0];
+    const cutRunIn=k===0&&lead!=null&&opt.lap1!=='grid'&&isFinite(tg[0])&&tg[0]>rs; // grid before the lap line: lap 1 starts when the rider first crosses the line, the run-in isn't part of any lap
+    const tstart=k===0&&!cutRunIn?rs:tg[0];
     if(k===0){tg=tg.map(v=>Math.max(v,rs));if(L.partial)tg=tg.map((v,g)=>G[g]<L.s0?NaN:v);}
     const slast=s[s.length-1];
     if(L.pe){tg=tg.map((v,g)=>G[g]>slast?NaN:v);}
@@ -866,6 +877,7 @@ function analyzeCore(R,opt){
   // A different first lap: every stretch where lap 1 left the regular course (skipped it, took a detour, or started off the course and joined it later)
   // is re-timed with your median time over that same stretch on the full laps, so lap 1 gets an estimated regular-lap time that can be compared with the others.
   // Sections and corners lap 1 shares with the other laps keep their real times.
+  let runIn=null;
   {const L0=out[0],fk=useK.filter(k=>k>0&&isFinite(out[k].time));const parts=[];
     const at=(tg,s,up)=>{let g=up?Math.min(NG-1,Math.ceil(s/STEP)):Math.max(0,Math.floor(s/STEP));while(g>=0&&g<NG&&isNaN(tg[g]))g+=up?1:-1;return g>=0&&g<NG?tg[g]:NaN;};
     const med=(a,b)=>median(fk.map(k=>at(out[k].tg,b,true)-at(out[k].tg,a,false)).filter(isFinite));
@@ -881,7 +893,8 @@ function analyzeCore(R,opt){
       parts.forEach(p=>{if(p.kind==='start')return;p.act=at(L0.tgRaw,p.b,true)-at(L0.tgRaw,p.a,false);p.est=med(p.a,p.b);});
       const ok=parts.filter(p=>isFinite(p.act)&&isFinite(p.est)&&p.act>=0);
       // a run-in before the lap line: lap 1 is a full lap plus the run-in, so the estimate is lap 1 from its first pass of the line
-      if(lead!=null){const tc=at(L0.tgRaw,0,true);if(isFinite(tc)&&tc>rs)ok.unshift({kind:'lead',a:0,b:0,act:tc-rs,est:0,len:D[lead]-D[rs]});}
+      if(lead!=null){const tc=at(L0.tgRaw,0,true);
+        if(isFinite(tc)&&tc>rs){if(opt.lap1!=='grid')runIn={t:tc-rs,len:D[lead]-D[rs]};else ok.unshift({kind:'lead',a:0,b:0,act:tc-rs,est:0,len:D[lead]-D[rs]});}}
       if(ok.length){L0.diff=ok;L0.adj=L0.time-ok.reduce((t,p)=>t+p.act,0)+ok.reduce((t,p)=>t+p.est,0);}}}
   // The finish a turn or two before the lap line: the last lap stops short of a full lap. It keeps its real time to the finish, and for comparisons it
   // gets an estimated full-lap time: that plus the median time of the full laps from the finish position to the lap line.
@@ -934,7 +947,7 @@ function analyzeCore(R,opt){
     return {lap:k+1,time:L.time,toFinish:L.toFinish,pw:Math.round(mean(ps)),np:Math.round(np),pmax:Math.max(...ps),coast:Math.round(ps.filter(v=>v===0).length/ps.length*100),
       v:dist/1609.34/((t1-t0)/3600),cad:cads.length?Math.round(mean(cads)):0,hr:hrs.length?Math.round(mean(hrs)):null,hrmax:hrs.length?Math.max(...hrs):null,partial:L.partial,partialEnd:L.partialEnd,shortcut:L.gaps.length>0||(L.dev||[]).length>0,adj:isFinite(L.adj)?L.adj:null,diff:L.diff||null};});
   const toLL=(x,y)=>({lat:y/ky+lat0,lon:x/kx+lon0});
-  return {N,X,Y,D,V,P,C,A,hasPower,hasCad,H:HH,hasHR,dev:{...dm,used:useDev,wanted:opt.lapSplit==='device',nTotal:dm.total},man:{used:useMan,marks:useMan?mk:[],...(manInfo||{})},rs,autoStart,LL,lapLineLL:toLL(LL.x,LL.y),startOnLine,fin,autoFin,B,nl,ref,G,NG,gx,gy,Lref,STEP,laps:out,ftG,altG,
+  return {runIn,leadAvail:lead!=null,N,X,Y,D,V,P,C,A,hasPower,hasCad,H:HH,hasHR,dev:{...dm,used:useDev,wanted:opt.lapSplit==='device',nTotal:dm.total},man:{used:useMan,marks:useMan?mk:[],...(manInfo||{})},rs,autoStart,LL,lapLineLL:toLL(LL.x,LL.y),startOnLine,fin,autoFin,B,nl,ref,G,NG,gx,gy,Lref,STEP,laps:out,ftG,altG,
     turn,turnAbs,corners,zones,eruns,lapSum,toLL,kx,ky,lat0,lon0,trailing:NE-1-B[nl],courseCov,offAny,
     tgAt,vAt,meanP,partialEnd,estLap,lapHeading:Math.atan2(gy[3]-gy[0],gx[3]-gx[0])};
 }
@@ -980,9 +993,10 @@ function nameSection(M,a,b,i){
 }
 
 /* =================== app state =================== */
+let WRAP=false; // my sections: the last and first section are one (a start/finish straight across the lap line)
 let M=null, RAW=null, FILE=null, AUTO=null, USER=null, S=[], CR=[], FT=[], TR=[], NX=0, FTMAX=0, bestLap=0, NL=0;
 // several riders on the same course; RIDERS[PRIMARY] defines the shared course line, lap line, sections and corners
-let RIDERS=[], PRIMARY=0;const COURSE={lapLine:null,lapHeading:null,lapSplit:'auto'};
+let RIDERS=[], PRIMARY=0;const COURSE={lapLine:null,lapHeading:null,lapSplit:'auto',lap1:'line'};
 let opt={startSec:null,finishSec:null};
 const isLb=()=>state.view==='lb',isMulti=()=>state.view==='cmp'||state.view==='lb';
 const state={entries:'auto',view:0,useWeight:false,showHR:false,units:'imp',lapColors:'auto',cmpLaps:true,cmp:{a:0,b:1,basis:'typ'},mz:{z:1,vx:0,vy:0},incl1:false,vis:[],base:'best',sel:null,corner:null,xr:null,mapMode:'delta',mapLap:0,cmetric:'vmin',secMode:'auto',editing:false,pickLine:false};
@@ -1022,7 +1036,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const included=()=>[...Array(NL).keys()].filter(k=>(state.incl1&&!M.laps[0].partial)||k>0);
 const ftToS=f=>interp1(f,M.ftG,M.G), sToFt=s=>interp1(s,M.G,M.ftG);
 function idxAtFt(f){let lo=0,hi=NX-1;while(hi-lo>1){const m=(lo+hi)>>1;if(FT[m]<f)lo=m;else hi=m;}return (f-FT[lo]<FT[hi]-f)?lo:hi;}
-function secAtS(s){for(let i=0;i<S.length;i++)if(s>=S[i].s0&&s<S[i].s1)return i;return S.length-1;}
+function secAtS(s){for(let i=0;i<S.length;i++)if(inSec(S[i],s))return i;return S.length-1;}
 const secName=i=>`S${S[i].id} · ${S[i].name}`;
 
 /* ---- sections from cuts ---- */
@@ -1044,8 +1058,20 @@ function computeSections(Mr,set){
     out.push({id:i+1,name:markedName(base,mark,i),baseName:base,mark,s0,s1,ft0:sf(s0),ft1:sf(s1),
       climb:interp1(s1,Mr.G,Mr.altG)-interp1(s0,Mr.G,Mr.altG),laps:per});
   }
+  // A section that runs across the lap line (the start/finish straight): the last piece joins the first. Its time on a lap is the end of that lap plus the start of the same lap.
+  if(WRAP&&set===USER&&out.length>=3){
+    const a=out[0],z=out.pop();
+    const typed=n=>n&&!AUTO_NAME.test(n);const base=typed(a.baseName)||!typed(z.baseName)?a.baseName:z.baseName;
+    const lenA=a.ft1-a.ft0,lenZ=z.ft1-z.ft0;
+    a.tail={s0:z.s0,s1:z.s1,ft0:z.ft0,ft1:z.ft1};a.baseName=base;a.name=markedName(base,a.mark||z.mark,0);a.mark=a.mark||z.mark;
+    a.climb+=z.climb;
+    a.laps=a.laps.map((x,k)=>{const y=z.laps[k];if(!x||!y)return null;const t=x.t+y.t,w=(p,q)=>(p*x.t+q*y.t)/t;
+      return {t,pw:Math.round(w(x.pw,y.pw)),pmax:Math.max(x.pmax,y.pmax),coast:Math.round(w(x.coast,y.coast)),vmin:Math.min(x.vmin,y.vmin),vmax:Math.max(x.vmax,y.vmax),v:((lenA+lenZ)/5280)/(t/3600)};});
+  }
   return out;
 }
+const sLen=s=>s.ft1-s.ft0+(s.tail?s.tail.ft1-s.tail.ft0:0); // length in feet (a wrap-around section has two parts)
+const inSec=(s,x)=>x>=s.s0&&x<s.s1||!!s.tail&&x>=s.tail.s0&&x<=s.tail.s1; // is position x (m along the lap) in this section
 function buildSections(set){
   S=computeSections(M,set);
   CR.forEach(c=>c.sec=secAtS(c.s)+1);
@@ -1062,13 +1088,13 @@ function courseMatch(rec){const d=Math.hypot((rec.lat-M.lapLineLL.lat)*M.ky,(rec
 function llS(Mr,lat,lon){const x=(lon-Mr.lon0)*Mr.kx,y=(lat-Mr.lat0)*Mr.ky;let b=null,bd=30;for(let g=0;g<Mr.NG;g++){const d=Math.hypot(Mr.gx[g]-x,Mr.gy[g]-y);if(d<bd){bd=d;b=Mr.G[g];}}return b;}
 // a stored position along the lap was measured from the lap line in use then (ll); if the lap line has moved since, shift by where that old line is on this lap
 function lineShift(Mr,ll){if(!ll)return 0;const d=Math.hypot((ll.lat-Mr.lapLineLL.lat)*Mr.ky,(ll.lon-Mr.lapLineLL.lon)*Mr.kx);if(d<10)return 0;const s=llS(Mr,ll.lat,ll.lon);return s==null?0:s;}
-function userToStore(withCorners){return {...(withCorners?{corners:CN.map(e=>({...e})),marks:ST.map(e=>({...e}))}:{}),lat:M.lapLineLL.lat,lon:M.lapLineLL.lon,lapFt:M.ftG[M.NG-1],saved:new Date().toISOString(),
+function userToStore(withCorners){return {...(withCorners?{corners:CN.map(e=>({...e})),marks:ST.map(e=>({...e}))}:{}),lat:M.lapLineLL.lat,lon:M.lapLineLL.lon,lapFt:M.ftG[M.NG-1],saved:new Date().toISOString(),wrap:WRAP,
   cuts:USER.cuts.map(s=>{const g=Math.round(s/M.STEP);const ll=M.toLL(M.gx[Math.min(g,M.NG-1)],M.gy[Math.min(g,M.NG-1)]);return {lat:ll.lat,lon:ll.lon,frac:s/M.Lref};}),names:USER.names.slice()};}
 function storeToUser(rec){
   const cuts=rec.cuts.map(c=>{const x=(c.lon-M.lon0)*M.kx,y=(c.lat-M.lat0)*M.ky;let best=null,bs=1e9;
     for(let g=0;g<M.NG;g++){const d=Math.hypot(M.gx[g]-x,M.gy[g]-y);if(d<25){const sc=d+Math.abs(M.G[g]-c.frac*M.Lref)*0.3;if(sc<bs){bs=sc;best=M.G[g];}}}
     return best==null?c.frac*M.Lref:best;}).filter(s=>s>5&&s<M.Lref-5).sort((a,b)=>a-b);
-  return {cuts,names:rec.names||[]};
+  return {cuts,names:rec.names||[],wrap:!!rec.wrap};
 }
 /* ---- corner names: stored per course (like user sections), each matched to a corner by its position on the lap line, so small shifts are tolerated and every rider shares them ---- */
 const CNKEY='cxLapAnalyzer.cornerNames.v1';
@@ -1137,8 +1163,10 @@ function forgetLapLine(){if(M)llSet(llGet().filter(r=>!llMatch(M,r)));}
 // remove everything saved in this browser for the current course
 function forgetCourse(){forgetLapLine();lsSet(lsGet().filter(r=>!courseMatch(r)));cnSet(cnGet().filter(r=>!courseMatch(r)));try{localStorage.setItem(STKEY,JSON.stringify(stGet().filter(r=>!courseMatch(r))));}catch(e){}}
 function loadUser(preloaded){
-  const rec=(SAVE_ON?lsGet().find(courseMatch):MEMREC&&courseMatch(MEMREC)?MEMREC:null)||(preloaded||null);
+  const own=preloaded&&Array.isArray(preloaded.cuts)&&preloaded.cuts.length?preloaded:null; // a saved report shows the sections it was saved with, not whatever this browser remembers
+  const rec=own||(SAVE_ON?lsGet().find(courseMatch):MEMREC&&courseMatch(MEMREC)?MEMREC:null)||(preloaded||null);
   USER=rec?storeToUser(rec):{cuts:AUTO.cuts.slice(),names:AUTO.names.slice()};
+  WRAP=!!(rec&&rec.wrap);
   return !!rec;
 }
 
@@ -1148,8 +1176,25 @@ function riderName(file,n){
   let nm=st||`Rider ${n}`;let k=2;while(RIDERS.some(r=>r.name===nm))nm=(st||'Rider')+' '+(k++);return nm;
 }
 function addRiderRaw(raw,file,name){RIDERS.push({name:name||riderName(file,RIDERS.length+1),file,RAW:raw,opt:{startSec:null,finishSec:null,laps:null},M:null,err:null,sysLb:null});}
+// a saved report (.html) is a copy of the app with the ride data and your settings in a window.CX_PRELOAD block; it can be opened in this (newer) version of the app
+const isReport=f=>/\.html?$/i.test(f.name);
+function parseReport(text){const k='window.CX_PRELOAD={';const i=text.indexOf(k);if(i<0)return null;const e=text.indexOf(';<'+'/script>',i);if(e<0)return null;
+  try{const pr=JSON.parse(text.slice(i+k.length-1,e));return pr&&(pr.v===2?Array.isArray(pr.riders)&&pr.riders.length&&pr.riders.every(q=>q&&q.raw&&q.raw.n):pr.raw&&pr.raw.n)?pr:null;}catch(_){return null;}}
+async function openReport(f){
+  const pr=parseReport(await f.text());
+  if(!pr){const m=`${f.name} isn't a saved report from this app (it has no ride data in it).`;if(M)showNote(m);else{$('err').textContent=m;showDrop(true);}return false;}
+  $('err').textContent='';FRESH=false;state.secMode='auto';state.sel=null;
+  applyPreload(pr);
+  if(M){const u=pr.user,n=u&&u.cuts?u.cuts.length+1:0;showNote(`Opened ${f.name} with the current version of the app`+(n&&state.secMode==='user'?`, and kept its ${n} sections`:'')+'.');}
+  return true;
+}
 async function handleFiles(files,append){
   $('err').textContent='';
+  const reps=files.filter(isReport);
+  if(reps.length){
+    if(append){showNote("A saved report can't be added as another rider. Use \"Load another\" to open it instead.");files=files.filter(f=>!isReport(f));if(!files.length)return;}
+    else{await openReport(reps[0]);files=files.filter(f=>!isReport(f));if(!files.length)return;append=true;}
+  }
   if(!append){RIDERS=[];PRIMARY=0;COURSE.lapLine=null;COURSE.lapHeading=null;COURSE.lapSplit='auto';state.secMode='auto';state.view=0;FRESH=true;}
   const errs=[];
   for(const f of files){
@@ -1194,6 +1239,7 @@ function courseMismatch(raw,M0,refName){
 }
 // laps are split at the lap line, or (if chosen) at the device's own lap markers or at lap ends the user set by hand; if that can't be analysed the lap line is used and the reason is kept
 function analyzeRider(r,o){
+  o={...o,lap1:COURSE.lap1};
   if(COURSE.lapSplit==='manual'&&r.opt.laps&&r.opt.laps.length){
     try{return analyze(r.RAW,{...o,lapSplit:'manual',manualLaps:r.opt.laps});}
     catch(e){const m=analyze(r.RAW,{...o,lapSplit:'auto'});m.manFail=e.message||String(e);return m;}}
@@ -1223,6 +1269,8 @@ function activate(i){
   if(state.vis.length!==NL)state.vis=Array(NL).fill(true);
   if(state.mapLap>=NL)state.mapLap=bestLap;
   if(M.laps[0].partial)state.incl1=false;
+  // the run-in is cut off, so lap 1 is a lap like the others and counts in the stats (once, when that becomes true: ticking it off again sticks)
+  if(M.runIn&&!M.laps[0].partial){if(!state.runInOn)state.incl1=true;state.runInOn=true;}else state.runInOn=false;
 }
 function run(preloadSecs){
   rpReset();
@@ -1274,7 +1322,8 @@ addEventListener('dragover',e=>{e.preventDefault();const files=e.dataTransfer&&[
   if(reportOpen()){if(files)$('dropoverlay').hidden=false;}else $('drop').classList.add('over');});
 addEventListener('dragleave',e=>{if(!e.relatedTarget||e.clientX<=0||e.clientY<=0||e.clientX>=innerWidth||e.clientY>=innerHeight){$('drop').classList.remove('over');$('dropoverlay').hidden=true;}});
 addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');$('dropoverlay').hidden=true;
-  const all=[...e.dataTransfer.files],fs=all.filter(isFit);
+  const all=[...e.dataTransfer.files],fs=all.filter(f=>isFit(f)||isReport(f));
+  if(fs.some(isReport)){handleFiles(fs,false);return;}
   if(!fs.length){if(all.length){if(reportOpen())showNote(`Only .fit files can be read here: ${all.map(f=>f.name).join(', ')}`);else $('err').textContent=`Only .fit files can be read here: ${all.map(f=>f.name).join(', ')}`;}return;}
   if(reportOpen())askDrop(fs);else handleFiles(fs,false);});
 $('loadanother').onclick=()=>{$('file').click();};
@@ -1320,6 +1369,8 @@ function renderSettings(){if(!M)return;renderRiderList();renderSaveSetting();
   $('finsec').value=M.fin;$('finnote').textContent=M.hasPower?`(auto-detected: ${M.autoFin}s — last big effort before power drops off)`:'(end of file)';
   const devOn=RIDERS[PRIMARY].M.dev.used,manOn=RIDERS[PRIMARY].M.man.used;
   $('lapnote').textContent=manOn?(COURSE.lapLine?'custom point picked on the map; your lap ends snap to it':`where ${RIDERS[PRIMARY].name} was at the race start; your lap ends snap to it`):devOn?'set by the device lap markers (see Lap splitting)':COURSE.lapLine?'custom point picked on the map':`where ${RIDERS[PRIMARY].name} was at the race start`;
+  $('llnudge').querySelectorAll('button').forEach(b=>{const d=+b.dataset.ll;b.textContent=(d<0?'◀ ':'')+uLen(Math.abs(d)*FTM)+(d>0?' ▶':'');b.title=(d<0?'Back':'Forward')+' along the course';});
+  {const row=$('lap1row'),has=RIDERS[PRIMARY].M.leadAvail;row.hidden=!has;$('lap1line').checked=COURSE.lap1!=='grid';}
   renderLapSplit();renderTrims();}
 // Lap splitting: which riders' files have usable device laps (2 or more inside the race window)
 function renderLapSplit(){
@@ -1385,6 +1436,11 @@ function renderManLaps(){
   el.querySelectorAll('button[data-lv]').forEach(b=>b.onclick=()=>{const r=RIDERS[+b.dataset.lv];rerunLaps(r,r.M.dev.marks.slice());});
 }
 $('entmode').onchange=e=>{state.entries=e.target.value;renderAll();renderSettings();};
+// move the lap line d metres along the course (the reference line starts at the lap line, so the new line is the point d m along it, wrapping round the lap)
+function nudgeLapLine(d){if(!M)return;const s=((d%M.Lref)+M.Lref)%M.Lref,ll=M.toLL(interp1(s,M.G,M.gx),interp1(s,M.G,M.gy));
+  COURSE.lapLine={lat:ll.lat,lon:ll.lon};COURSE.lapHeading=null;run();saveLapLine();renderSettings();}
+$('llnudge').onclick=e=>{const b=e.target.closest('button[data-ll]');if(b)nudgeLapLine(+b.dataset.ll);};
+$('lap1line').onchange=e=>{COURSE.lap1=e.target.checked?'line':'grid';run();renderSettings();};
 $('lapsplit').onchange=e=>{const v=e.target.value;COURSE.lapSplit=v==='device'||v==='manual'?v:'auto';run();renderSettings();};
 $('startauto').onclick=()=>{opt.startSec=null;run();renderSettings();};
 $('startsec').oninput=$('finsec').oninput=()=>renderTrims();
@@ -1509,14 +1565,14 @@ function saveReport(ids){
   const map=i=>ids.indexOf(i);
   // keep the lap line where it is now even if the course reference rider is left out
   const M0=RIDERS[PRIMARY].M,dropRef=!ids.includes(PRIMARY)&&M0;
-  const course={lapLine:COURSE.lapLine||(dropRef?M0.lapLineLL:null),lapHeading:COURSE.lapHeading!=null?COURSE.lapHeading:(dropRef?M0.lapHeading:null),lapSplit:COURSE.lapSplit==='device'||COURSE.lapSplit==='manual'?COURSE.lapSplit:'auto'};
+  const course={lapLine:COURSE.lapLine||(dropRef?M0.lapLineLL:null),lapHeading:COURSE.lapHeading!=null?COURSE.lapHeading:(dropRef?M0.lapHeading:null),lapSplit:COURSE.lapSplit==='device'||COURSE.lapSplit==='manual'?COURSE.lapSplit:'auto',lap1:COURSE.lap1};
   let view=isMulti()?(ids.length>1?state.view:0):Math.max(0,map(state.view));
   let ca=map(state.cmp.a),cb=map(state.cmp.b);if(ca<0)ca=0;if(cb<0||cb===ca)cb=ids.length>1?(ca===0?1:0):0;
   const pre={v:2,riders:ids.map(i=>{const q=RIDERS[i];return {name:q.name,file:q.file,opt:q.opt,sysLb:q.sysLb,raw:pack(q.RAW)};}),primary:Math.max(0,map(PRIMARY)),course,view,
     cmp:{a:ca,b:cb,basis:state.cmp.basis},useWeight:state.useWeight,secMode:state.secMode,user:userToStore(true),units:state.units,lapColors:state.lapColors,cmpLaps:state.cmpLaps,showHR:state.showHR,entries:state.entries,rp:{speed:RP.speed,whole:RP.whole,sync:RP.sync}};
   const json=JSON.stringify(pre).replace(/</g,'\\u003c');
   const rm=racesMode(),title=ids.length>1?(view==='cmp'?(rm?`${courseName()} — ${dShort(RIDERS[ids[ca]])} vs ${dShort(RIDERS[ids[cb]])}`:`${RIDERS[ids[ca]].name} vs ${RIDERS[ids[cb]].name} — rider comparison`):view==='lb'?`${courseName()} — ${ids.length} ${entW(2)} leaderboard`:`${ids.length} ${entW(2)} — lap-by-lap analysis`):`${RIDERS[ids[0]].name} — lap-by-lap analysis`;
-  const html='<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(title)+'</title>'+STYLE_HTML+'</head><body class="viz-root">'+ROOT_HTML+TIP_HTML+'<input type="file" id="importfile" accept=".json" hidden><script>window.CX_PRELOAD='+json+';<\/script><script id="app">'+APP_SRC+'<\/script></body></html>';
+  const html='<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(title)+'</title>'+STYLE_HTML+'</head><body class="viz-root">'+ROOT_HTML+TIP_HTML+'<input type="file" id="importfile" accept=".json,.html,.htm" hidden><script>window.CX_PRELOAD='+json+';<\/script><script id="app">'+APP_SRC+'<\/script></body></html>';
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));
   const fn=ids.length>1?'rider_comparison':RIDERS[ids[0]].name.replace(/[^\w\-]+/g,'_');
   a.download=fn+'_lap_analysis.html';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
@@ -1586,9 +1642,9 @@ document.addEventListener('keydown',ev=>{if(ev.key!=='Escape'||state.editing||!M
 function selectSection(i,zoom=true){if(state.editing)return;
   if(CLICK_MULTI){let cur=selSet().slice();cur=cur.includes(i)?cur.filter(x=>x!==i):[...cur,i].sort((a,b)=>a-b);
     state.sels=cur.length>1?cur:[];state.sel=cur.length?(cur.includes(i)?i:cur[cur.length-1]):null;state.corner=null;
-    if(cur.length&&zoom){const a=Math.min(...cur.map(k=>S[k].ft0)),b=Math.max(...cur.map(k=>S[k].ft1)),pad=(b-a)*0.05;state.xr=[Math.max(0,a-pad),Math.min(FTMAX,b+pad)];}else if(!cur.length)state.xr=null;
+    if(cur.length&&zoom){if(cur.some(k=>S[k].tail))state.xr=null;else{const a=Math.min(...cur.map(k=>S[k].ft0)),b=Math.max(...cur.map(k=>S[k].ft1)),pad=(b-a)*0.05;state.xr=[Math.max(0,a-pad),Math.min(FTMAX,b+pad)];}}else if(!cur.length)state.xr=null;
     renderAll();return;}
-  state.sels=[];state.sel=i;state.corner=null;if(zoom){const s=S[i];const pad=(s.ft1-s.ft0)*0.08;state.xr=[Math.max(0,s.ft0-pad),Math.min(FTMAX,s.ft1+pad)];}renderAll();}
+  state.sels=[];state.sel=i;state.corner=null;if(zoom){const s=S[i];if(s.tail)state.xr=null;else{const pad=(s.ft1-s.ft0)*0.08;state.xr=[Math.max(0,s.ft0-pad),Math.min(FTMAX,s.ft1+pad)];}}renderAll();}
 function selectCorner(j){if(state.editing)return;const c=CR[j];state.corner=j;state.sels=[];state.sel=c.sec-1;state.xr=[Math.max(0,c.ft-250),Math.min(FTMAX,c.ft+250)];renderAll();}
 
 /* ---- section editing ---- */
@@ -1775,6 +1831,7 @@ function renderHeader(){
     n+=ls.adj!=null?`<div class="banner">The finish is about ${uLen(short)} before the lap line, so lap ${NL} is short of a full lap: ${fmtT(ls.time)} to the finish. For lap-time comparisons it counts as <b>≈${fmtT(ls.adj)}</b>, adding ${ls.diff[0].est.toFixed(0)} s, your median time from the finish to the lap line on the other laps. It isn't counted as your fastest lap.</div>`
       :L.toFinish?`<div class="banner">The finish is about ${uLen(short)} before the lap line, so lap ${NL}'s time is measured to the finish (slightly short of a full lap) and it isn't counted as your fastest lap.</div>`
       :`<div class="banner">Your last lap ends at the finish about ${uLen(short)} before the lap line, so it's shown as a partial lap: its sections and corners count, but it has no lap time.</div>`;}
+  if(M.runIn)n+=`<div class="banner">The race started ${uLen(M.runIn.len*FTM)} before the lap line. That ${M.runIn.t.toFixed(0)} s run-in isn't part of any lap: lap 1 starts when you first cross the line, so it is a lap like the others and counts in the stats. Race time is unchanged. To count the run-in in lap 1 instead, untick "Lap 1 starts at the lap line" in Settings.</div>`;
   if(M.lapSum[0].adj!=null)n+=`<div class="banner">${lap1Text(M)} Lap 1 is left out of the stats by default; tick "Count lap 1 in stats" to include it on the sections it shares with later laps.</div>`;
   else if(M.lapSum[0].shortcut){const a=adjustedLap(0);n+=`<div class="banner">Lap 1 used a different start route that skips part of the course, so the sections it skipped show "—". Its lap time is shown <b>adjusted</b>: ≈${fmtT(a.adj)} = your real lap 1 time on the sections you rode + your median time (${a.filled.toFixed(0)} s) on the ones you skipped (actual lap 1: ${fmtT(M.lapSum[0].time)}).</div>`;}
   if(M.trailing>60&&!M.partialEnd)n+=`<div class="banner">${fmtT(M.trailing)} between the last lap line and the finish isn't counted as a lap.</div>`;
@@ -1858,7 +1915,7 @@ function satTiles(Z,vw,vh,minx,maxy,pad,px,py,svg){if(!state.sat||!M)return '';
   for(let tx=tx0;tx<=tx1;tx++)for(let ty=ty0;ty<=ty1;ty++){const X0=px((xl(tx)-M.lon0)*M.kx),X1=px((xl(tx+1)-M.lon0)*M.kx),Y0=py((yl(ty)-M.lat0)*M.ky),Y1=py((yl(ty+1)-M.lat0)*M.ky);
     h+=`<image href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}" x="${X0.toFixed(2)}" y="${Y0.toFixed(2)}" width="${(X1-X0+0.3).toFixed(2)}" height="${(Y1-Y0+0.3).toFixed(2)}" preserveAspectRatio="none"/>`;}
   return h+'</g>';}
-$('mappick').onclick=()=>{state.pickLine=true;state.editing=false;renderAll();};
+$('mappick').onclick=()=>{state.pickBack=state.editing;state.pickLine=true;state.editing=false;renderAll();};
 $('mapsat').onchange=e=>{state.sat=e.target.checked;try{localStorage.setItem(SATKEY,state.sat?'1':'0');}catch(_){}renderMap();};
 function renderMap(){
   const svg=$('map');const X=TR.gx,Y=TR.gy;
@@ -1886,23 +1943,23 @@ function renderMap(){
     $('maplapwrap').style.display='none';}
   $('maplegend').innerHTML=(state.editing?'':legend)+(state.sat?'<span class="muted">Satellite imagery © Esri, Maxar, Earthstar Geographics</span>':'');$('mapmode').disabled=state.editing||isMulti();$('mapmode').parentElement.style.display=isMulti()?'none':'';
   $('mapbanner').innerHTML=state.pickLine?'<div class="banner"><b>Pick the lap line:</b> click a point on the course you pass exactly once per lap. <button id="cancelpick">Cancel</button></div>':
-    state.editing?(ED.tool==='draw'?'<div class="banner"><b>Drawing sections in order:</b> move or drag along the course and it lights up from the start dot to your cursor. Click or let go to end the section; the next one starts there. Scroll or use ← → to fine-tune. <b>Ctrl + scroll</b> zooms; drag empty space to pan.</div>':'<div class="banner"><b>Adjusting:</b> drag a round handle along the course to move that boundary. Click the course to add a new boundary. <b>Ctrl + scroll</b> zooms; drag empty space to pan.</div>'):'';
-  if($('cancelpick'))$('cancelpick').onclick=()=>{state.pickLine=false;renderAll();};
+    state.editing?(ED.tool==='draw'?'<div class="banner"><b>Drawing sections in order:</b> move or drag along the course and it lights up from the start dot to your cursor. Click or let go to end the section; the next one starts there. Scroll or use ← → to fine-tune. <b>Ctrl + scroll</b> zooms; drag empty space, or <b>Shift + drag</b> anywhere, to pan.</div>':'<div class="banner"><b>Adjusting:</b> drag a round handle along the course to move that boundary. Click the course to add a new boundary. <b>Ctrl + scroll</b> zooms; drag empty space, or <b>Shift + drag</b> anywhere, to pan.</div>'):'';
+  if($('cancelpick'))$('cancelpick').onclick=()=>{state.pickLine=false;if(state.pickBack){state.pickBack=false;state.editing=true;}renderAll();};
   $('maphint').hidden=state.editing||state.pickLine;
-  $('mapsat').checked=!!state.sat;$('mappick').hidden=state.editing||state.pickLine;
+  $('mapsat').checked=!!state.sat;$('mappick').hidden=state.pickLine;
   let h=satTiles(Z,vw,vh,minx,maxy,pad,px,py,svg);const all=X.map((x,i)=>`${px(x).toFixed(1)},${py(Y[i]).toFixed(1)}`).join(' ');
   h+=`<polyline points="${all}" fill="none" stroke="var(--surface)" stroke-width="${11*K}" stroke-linejoin="round" stroke-linecap="round"/>`;
   if(state.editing){ // raw GPS tracks from every lap, faint, under the course line
     const pts=[];for(let i=M.rs;i<=M.fin;i+=1)pts.push(`${px(M.X[i]).toFixed(1)},${py(M.Y[i]).toFixed(1)}`);
     h+=`<polyline points="${pts.join(' ')}" fill="none" stroke="var(--ink2)" stroke-width="${1*K}" opacity="${state.mz.z>2?.6:.35}" stroke-linejoin="round" style="pointer-events:none"/>`;
     colorOf=i=>i%2?css('--muted'):css('--axis');}
-  S.forEach((s,i)=>{const pts=[];for(let j=0;j<NX;j++)if(FT[j]>=s.ft0-1&&FT[j]<=s.ft1+1)pts.push(`${px(X[j]).toFixed(1)},${py(Y[j]).toFixed(1)}`);
-    const sel=selSet().includes(i);
+  S.forEach((s,i)=>{const sel=selSet().includes(i);
+    [[s.ft0,s.ft1],...(s.tail?[[s.tail.ft0,s.tail.ft1]]:[])].forEach(([f0,f1])=>{const pts=[];for(let j=0;j<NX;j++)if(FT[j]>=f0-1&&FT[j]<=f1+1)pts.push(`${px(X[j]).toFixed(1)},${py(Y[j]).toFixed(1)}`);
     if(sel)h+=`<polyline points="${pts.join(' ')}" fill="none" stroke="var(--ink)" stroke-width="${12*K}" stroke-linejoin="round" stroke-linecap="round"/>`;
     h+=`<polyline points="${pts.join(' ')}" fill="none" stroke="${colorOf(i)}" stroke-width="${(sel?8:7)*K}" stroke-linejoin="round" stroke-linecap="round"/>`;
-    h+=`<polyline class="msec" data-i="${i}" points="${pts.join(' ')}" fill="none" stroke="transparent" stroke-width="${(state.editing?13:18)*K}" style="cursor:${state.editing?'crosshair':'pointer'}"/>`;});
+    h+=`<polyline class="msec" data-i="${i}" points="${pts.join(' ')}" fill="none" stroke="transparent" stroke-width="${(state.editing?13:18)*K}" style="cursor:${state.editing?'crosshair':'pointer'}"/>`;});});
   // boundaries
-  S.forEach((s,i)=>{if(i===0)return;const j=idxAtFt(s.ft0),j2=Math.min(NX-1,j+1),j1=Math.max(0,j-1);const dx=X[j2]-X[j1],dy=Y[j2]-Y[j1],n=Math.hypot(dx,dy)||1;
+  S.flatMap((s,i)=>(i>0?[s.ft0]:[]).concat(s.tail?[s.tail.ft0]:[])).forEach(f=>{const j=idxAtFt(f),j2=Math.min(NX-1,j+1),j1=Math.max(0,j-1);const dx=X[j2]-X[j1],dy=Y[j2]-Y[j1],n=Math.hypot(dx,dy)||1;
     const nx=-dy/n*8*K,ny=dx/n*8*K;h+=`<line x1="${px(X[j]+nx)}" y1="${py(Y[j]+ny)}" x2="${px(X[j]-nx)}" y2="${py(Y[j]-ny)}" stroke="var(--ink)" stroke-width="${2*K}" style="pointer-events:none"/>`;});
   for(let f=300;f<FTMAX-100;f+=900){const j=idxAtFt(f),j2=Math.min(NX-1,j+3);const a=Math.atan2(-(Y[j2]-Y[j]),X[j2]-X[j])*180/Math.PI;
     h+=`<path d="M-5,-4 L4,0 L-5,4" fill="none" stroke="var(--ink)" stroke-width="1.6" transform="translate(${px(X[j])},${py(Y[j])}) rotate(${a}) scale(${K})" opacity=".7" style="pointer-events:none"/>`;}
@@ -1952,7 +2009,7 @@ function renderMap(){
       // at full view, leave one-finger touches to the page (scrolling) unless editing; taps are still handled on pointerup
       if(!(state.mz.z>1.001)&&!state.editing&&!state.pickLine){if(t.classList.contains('msec')||t.classList.contains('mcor'))return;PAN={x:ev.clientX,y:ev.clientY,vx:state.mz.vx,vy:state.mz.vy,moved:false,tap:true};return;}}
     const onLine=t.classList.contains('msec')||t.classList.contains('mcor')||(t.dataset&&t.dataset.cut!=null);
-    if(!onLine||ev.button===1){PAN={x:ev.clientX,y:ev.clientY,vx:state.mz.vx,vy:state.mz.vy,moved:false};capP(svg,ev);ev.preventDefault();return;}
+    if(!onLine||ev.button===1||ev.shiftKey){PAN={x:ev.clientX,y:ev.clientY,vx:state.mz.vx,vy:state.mz.vy,moved:false,shift:ev.shiftKey&&onLine};capP(svg,ev);ev.preventDefault();return;}
     if(!state.editing)return;
     if(t.dataset&&t.dataset.cut!=null){const ci=+t.dataset.cut;
       if(ED.tool==='adjust'){ED.drag={ci,orig:USER.cuts[ci],cur:USER.cuts[ci]};capP(svg,ev);ev.preventDefault();updateDraw();}
@@ -1961,7 +2018,7 @@ function renderMap(){
     if(ED.tool==='draw'&&ED.start!=null){ED.down=true;capP(svg,ev);ev.preventDefault();}};
   svg.onpointerup=ev=>{
     if(ev.pointerType==='touch'){const had=TOUCH.size;TOUCH.delete(ev.pointerId);if(TOUCH.size<2)PINCH=null;if(had>=2||TOUCH.size){if(PAN)PAN.moved=true;if(!TOUCH.size)PAN=null;return;}}
-    if(PAN){const p=PAN;PAN=null;svg.classList.remove('panning');if(p.moved||Math.hypot(ev.clientX-p.x,ev.clientY-p.y)>10)return;
+    if(PAN){const p=PAN;PAN=null;svg.classList.remove('panning');if(p.moved||p.shift||Math.hypot(ev.clientX-p.x,ev.clientY-p.y)>10)return;
       // a tap or click near a line or corner dot (fingers are less precise than a cursor): select the nearest one within reach
       if(!state.editing&&!state.pickLine&&ev.pointerType==='touch'){mapTapSelect(ev);return;}
       // a click on empty space
@@ -1987,7 +2044,7 @@ function mapTapSelect(ev){if(!M||!mapGeom)return;const svg=$('map');const pt=svg
   let bj=-1,bd=1e9;CR.forEach((c,j)=>{const g=Math.max(0,Math.min(M.NG-1,Math.round(c.s/M.STEP)));const d=Math.hypot(M.gx[g]-x,M.gy[g]-y);if(d<bd){bd=d;bj=j;}});
   if(bj>=0&&toPx(bd)<16){selectCorner(bj);return;}
   let bg=-1,bg2=1e9;for(let g=0;g<M.NG;g++){const d=Math.hypot(M.gx[g]-x,M.gy[g]-y);if(d<bg2){bg2=d;bg=g;}}
-  if(bg>=0&&toPx(bg2)<24){const s=M.G[bg],i=S.findIndex(q=>s>=q.s0&&s<q.s1);if(i>=0)selectSection(i);}}
+  if(bg>=0&&toPx(bg2)<24){const s=M.G[bg],i=S.findIndex(q=>inSec(q,s));if(i>=0)selectSection(i);}}
 function scheduleMap(){if(mapRaf)return;mapRaf=1;const go=()=>{if(!mapRaf)return;mapRaf=0;renderMap();};requestAnimationFrame(go);setTimeout(go,40);}
 function zoomMap(f,ev){
   const Z=state.mz,W=mapGeom.W,H=mapGeom.H,z0=Z.z,z1=Math.max(1,Math.min(60,z0*f));if(z1===z0)return;
@@ -2003,7 +2060,7 @@ function mapClick(ev){
   if(state.pickLine){
     // snap to nearest recorded point
     let bi=0,bd=1e9;for(let i=0;i<M.N;i++){const d=Math.hypot(M.X[i]-x,M.Y[i]-y);if(d<bd){bd=d;bi=i;}}
-    if(bd>30)return;COURSE.lapLine=M.toLL(M.X[bi],M.Y[bi]);COURSE.lapHeading=null;state.pickLine=false;run();saveLapLine();renderSettings();return;
+    if(bd>30)return;COURSE.lapLine=M.toLL(M.X[bi],M.Y[bi]);COURSE.lapHeading=null;state.pickLine=false;const back=state.pickBack;state.pickBack=false;run();saveLapLine();if(back){state.editing=true;state.secMode='user';renderAll();}renderSettings();return;
   }
   let bg=-1,bd=1e9;for(let g=0;g<M.NG;g++){const d=Math.hypot(M.gx[g]-x,M.gy[g]-y);if(d<bd){bd=d;bg=g;}}
   if(bd<25)addCut(M.G[bg]);
@@ -2025,7 +2082,7 @@ function renderDetail(){
     else status='Click a section in the list to pick it: the map zooms to it and you can move its start and end. Or drag any round handle along the course; dragging it past the next boundary merges the section it passes. Click the course, or point and press <b>S</b>, to add a boundary. ✕ in the list removes one. "Draw in order" is for building sections from scratch.';
     let h=`<h2>My sections</h2>
       <div class="row-flex" style="margin:-4px 0 8px"><span class="seg"><button id="tool-draw" class="${draw?'on':''}">Draw in order</button><button id="tool-adj" class="${draw?'':'on'}">Adjust</button></span>
-        <button id="ed-undo" ${ED.hist.length?'':'disabled'}>Undo</button>${draw?`<button id="ed-restart">Restart from the lap line</button>${ED.start!=null?'<button id="ed-finish">End this section at the lap line</button><button id="ed-pause">Pause</button>':''}`:''}</div>
+        <button id="ed-undo" ${ED.hist.length?'':'disabled'}>Undo</button><label title="Join the last and first sections into one that runs across the lap line, e.g. a start/finish straight with the line in the middle. Its time on a lap is the end of that lap plus the start of the same lap."><input type="checkbox" id="ed-wrap" ${WRAP&&USER.cuts.length>=2?'checked':''} ${USER.cuts.length>=2?'':'disabled'}> Last + first section are one (crosses the lap line)</label>${draw?`<button id="ed-restart">Restart from the lap line</button>${ED.start!=null?'<button id="ed-finish">End this section at the lap line</button><button id="ed-pause">Pause</button>':''}`:''}</div>
       <p class="note" style="margin:0 0 6px">${status}</p>
       ${draw?'<div class="banner" id="drawinfo" style="min-height:22px"></div><p class="hint" style="margin:-4px 0 8px">Scroll wheel or ← → fine-tune the end (hold Shift for bigger steps) · Enter sets it · <b>S</b> splits where you point · Backspace undoes · Esc pauses · clicking a section in the list switches to Adjust</p>':'<div class="banner" id="drawinfo" style="min-height:22px">Drag a handle to see the two sections it separates.</div>'}
       <div class="scroll"><table class="ed"><tr><th class="l">#</th><th class="l">Name</th><th class="l">Mark as</th><th>Starts at</th><th>Typical</th><th></th></tr>`;
@@ -2038,6 +2095,7 @@ function renderDetail(){
     $('tool-draw').onclick=()=>{ED.tool='draw';if(ED.start==null&&!ED.done)ED.start=0;renderAll();};
     $('tool-adj').onclick=()=>{ED.tool='adjust';ED.end=null;renderAll();};
     $('ed-undo').onclick=undoEdit;
+    $('ed-wrap').onchange=e=>{WRAP=e.target.checked;ED.sel=null;saveUser();renderAll();};
     if($('ed-restart'))$('ed-restart').onclick=()=>{ED.start=0;ED.end=null;ED.done=false;renderAll();};
     if($('ed-finish'))$('ed-finish').onclick=()=>{ED.end=M.Lref;commitDraw();};
     if($('ed-pause'))$('ed-pause').onclick=()=>{ED.start=null;ED.end=null;renderAll();};
@@ -2047,8 +2105,8 @@ function renderDetail(){
     el.querySelectorAll('select[data-mk]').forEach(sel=>sel.onchange=()=>setMark(+sel.dataset.mk,sel.value||null));
     el.querySelectorAll('input[type=text]').forEach(inp=>{inp.onkeydown=e=>e.stopPropagation();});
     $('ed-done').onclick=()=>{state.editing=false;renderAll();};
-    $('ed-reset').onclick=()=>{pushHist();USER={cuts:AUTO.cuts.slice(),names:AUTO.names.slice()};saveUser();renderAll();};
-    $('ed-clear').onclick=()=>{pushHist();USER={cuts:[],names:['Whole lap']};ED.tool='draw';ED.start=0;ED.end=null;ED.done=false;saveUser();renderAll();};
+    $('ed-reset').onclick=()=>{pushHist();WRAP=false;USER={cuts:AUTO.cuts.slice(),names:AUTO.names.slice()};saveUser();renderAll();};
+    $('ed-clear').onclick=()=>{pushHist();WRAP=false;USER={cuts:[],names:['Whole lap']};ED.tool='draw';ED.start=0;ED.end=null;ED.done=false;saveUser();renderAll();};
     $('ed-export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(userToStore(true),null,1)],{type:'application/json'}));a.download='my_sections.json';a.click();};
     $('ed-import').onclick=()=>$('importfile').click();
     return;
@@ -2061,7 +2119,7 @@ function renderDetail(){
     el.innerHTML=h;return;
   }
   const i=state.sel,s=S[i],st=secStats(i);const vals=s.laps.filter(Boolean).map(l=>l.t),mn=Math.min(...vals),mx=Math.max(...vals);
-  let h=`<h2>${esc(secName(i))}</h2><p class="note" style="margin-top:-6px">${uLen(s.ft1-s.ft0)} · ${s.climb>0?'+':''}${uElev(s.climb)} elevation · median ${fmt1(st.med)} s · spread ±${st.sd.toFixed(1)} s · best lap ${st.bestK+1}</p>
+  let h=`<h2>${esc(secName(i))}</h2><p class="note" style="margin-top:-6px">${uLen(sLen(s))} · ${s.climb>0?'+':''}${uElev(s.climb)} elevation · median ${fmt1(st.med)} s · spread ±${st.sd.toFixed(1)} s · best lap ${st.bestK+1}</p>
     <p class="noprint row-flex" style="margin:-2px 0 8px"><label class="lbl">Mark this section as ${markSel(i,s.mark,'sec-mark')}</label><span class="hint" style="margin:0">Barriers and run-ups get their own off-the-bike breakdown, even on laps you rode them.</span></p><div class="bars">`;
   s.laps.forEach((l,k)=>{if(!l)return;const w=20+80*(l.t-mn+.3)/(mx-mn+.3);h+=`<div class="r"><span>${sw(k)} L${k+1}</span><div class="track"><div class="fill" style="width:${w}%;background:${lapColor(k)};opacity:${inc.includes(k)?1:.45}"></div></div><span>${l.t.toFixed(1)} s <span class="dim">${fmtD(l.t-st.med)}</span></span></div>`;});
   h+=`</div><div class="scroll"><table style="margin-top:8px"><tr><th class="l">Lap</th><th>Avg ${spdU()}</th>${M.hasPower?`<th>Avg ${pwU()}</th><th>Max ${pwU()}</th><th>Coasting</th>`:''}<th>Min ${spdU()}</th><th>Max ${spdU()}</th></tr>`;
@@ -2079,21 +2137,21 @@ function renderDetail(){
   el.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>selectCorner(+r.dataset.j));
   $('clearsel').onclick=()=>{state.sel=null;state.corner=null;state.xr=null;renderAll();};
 }
-$('importfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const rec=JSON.parse(await f.text());USER=storeToUser(rec);saveUser();if(Array.isArray(rec.corners)){CN=rec.corners.filter(e=>e&&e.name&&isFinite(e.lat)&&isFinite(e.lon)).map(e=>({lat:e.lat,lon:e.lon,frac:e.frac,name:String(e.name)}));applyCornerNames();saveCornerNames();}if(Array.isArray(rec.marks)){ST=cleanMarks(rec.marks);applyMarks();saveMarks();}state.secMode='user';renderAll();}catch(err){showNote('Could not read that sections file.');}};
+$('importfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const txt=await f.text(),rp=/\.html?$/i.test(f.name)?parseReport(txt):null;if(/\.html?$/i.test(f.name)&&!(rp&&rp.user&&rp.user.cuts))throw new Error('no sections');const rec=rp?rp.user:JSON.parse(txt);USER=storeToUser(rec);WRAP=!!rec.wrap;saveUser();if(Array.isArray(rec.corners)){CN=rec.corners.filter(e=>e&&e.name&&isFinite(e.lat)&&isFinite(e.lon)).map(e=>({lat:e.lat,lon:e.lon,frac:e.frac,name:String(e.name)}));applyCornerNames();saveCornerNames();}if(Array.isArray(rec.marks)){ST=cleanMarks(rec.marks);applyMarks();saveMarks();}state.secMode='user';renderAll();}catch(err){showNote('Could not read that sections file.');}};
 
 /* =================== heat table =================== */
 function renderHeat(){
   const st=allStats();const inc=included();
   let h=`<tr><th class="l">Section</th><th>Length</th>${M.lapSum.map((_,k)=>`<th>${sw(k)} L${k+1}</th>`).join('')}<th>Median</th><th>Best</th><th>SD</th><th>Range</th>${NL>=4?'<th>Trend/lap</th>':''}</tr>`;
   S.forEach((s,i)=>{const t=st[i];
-    h+=`<tr class="row${selSet().includes(i)?' sel':''}" data-i="${i}"><td class="l"><b>S${s.id}</b> ${esc(s.name)}</td><td class="dim">${uLen(s.ft1-s.ft0)}</td>`;
+    h+=`<tr class="row${selSet().includes(i)?' sel':''}" data-i="${i}"><td class="l"><b>S${s.id}</b> ${esc(s.name)}</td><td class="dim">${uLen(sLen(s))}</td>`;
     s.laps.forEach((l,k)=>{if(!l){h+='<td class="muted">—</td>';return;}const isB=inc.includes(k)&&l.t===t.best;
       h+=`<td class="cell${inc.includes(k)?'':' excl'}" data-i="${i}" data-k="${k}" style="background:${diverge((l.t-t.med)/3,true)};${isB?'font-weight:700;':''}">${l.t.toFixed(1)}</td>`;});
     h+=`<td>${fmt1(t.med)}</td><td>${fmt1(t.best)} <span class="muted">L${t.bestK+1}</span></td><td>${t.sd.toFixed(1)}</td><td>${t.range.toFixed(1)}</td>`;
     if(NL>=4)h+=`<td style="color:${t.slope>0.25?'var(--bad)':t.slope<-0.25?'var(--good)':'var(--ink2)'}">${t.slope>0.25?'▲ ':t.slope<-0.25?'▼ ':''}${t.slope>=0?'+':'−'}${Math.abs(t.slope).toFixed(2)}</td>`;
     h+='</tr>';});
   if(multiSel()){const ids=selSet(),tot=M.lapSum.map((_,k)=>ids.some(i=>!S[i].laps[k])?NaN:ids.reduce((a,i)=>a+S[i].laps[k].t,0)),ti=inc.map(k=>tot[k]).filter(isFinite),mt=median(ti),bt=Math.min(...ti);
-    h+=`<tr class="sel"><td class="l"><b>Selected</b> ${ids.map(i=>'S'+S[i].id).join(' + ')}</td><td class="dim">${uLen(ids.reduce((a,i)=>a+S[i].ft1-S[i].ft0,0))}</td>${tot.map((v,k)=>isFinite(v)?`<td class="${inc.includes(k)?'':'excl'}" style="background:${diverge((v-mt)/Math.max(3,ids.length),true)};${v===bt?'font-weight:700':''}">${v.toFixed(1)}</td>`:'<td class="muted">—</td>').join('')}<td>${fmt1(mt)}</td><td>${fmt1(bt)}</td><td>${ti.length>1?sd(ti).toFixed(1):''}</td><td>${ti.length>1?(Math.max(...ti)-bt).toFixed(1):''}</td>${NL>=4?'<td></td>':''}</tr>`;}
+    h+=`<tr class="sel"><td class="l"><b>Selected</b> ${ids.map(i=>'S'+S[i].id).join(' + ')}</td><td class="dim">${uLen(ids.reduce((a,i)=>a+sLen(S[i]),0))}</td>${tot.map((v,k)=>isFinite(v)?`<td class="${inc.includes(k)?'':'excl'}" style="background:${diverge((v-mt)/Math.max(3,ids.length),true)};${v===bt?'font-weight:700':''}">${v.toFixed(1)}</td>`:'<td class="muted">—</td>').join('')}<td>${fmt1(mt)}</td><td>${fmt1(bt)}</td><td>${ti.length>1?sd(ti).toFixed(1):''}</td><td>${ti.length>1?(Math.max(...ti)-bt).toFixed(1):''}</td>${NL>=4?'<td></td>':''}</tr>`;}
   const lt=M.lapSum.map(l=>l.time);
   h+=`<tr><td class="l"><b>Lap</b></td><td class="dim">${uLen(FTMAX)}</td>${lt.map((x,k)=>`<td style="font-weight:${k===bestLap?700:500}" title="${M.lapSum[k].shortcut?'actual time on the shorter start route; adjusted ≈ '+fmtT(adjustedLap(k).adj):''}">${M.lapSum[k].shortcut?'≈'+fmtT(adjustedLap(k).adj):fmtT(x)}</td>`).join('')}<td>${fmtT(median(inc.map(k=>lt[k])))}</td><td>${fmtT(st.reduce((a,s)=>a+s.best,0))} <span class="muted">ideal</span></td><td></td><td></td>${NL>=4?'<td></td>':''}</tr>`;
   const tb=$('heat');tb.innerHTML=h;
@@ -2116,11 +2174,11 @@ function lineChart(id,o){
   const pd=(hi-lo)*0.06||1;lo-=pd;hi+=pd;if(o.floor0)lo=Math.max(lo,0);
   const sx=v=>m.l+(v-x0)/(x1-x0)*(W-m.l-m.r),sy=v=>H-m.b-(v-lo)/(hi-lo)*(H-m.t-m.b);
   let h=`<defs><clipPath id="clip-${id}"><rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}"/></clipPath></defs>`;
-  selSet().forEach(si=>{const s=S[si];if(!s)return;h+=`<rect x="${sx(Math.max(x0,s.ft0))}" y="${m.t}" width="${Math.max(0,sx(Math.min(x1,s.ft1))-sx(Math.max(x0,s.ft0)))}" height="${H-m.t-m.b}" fill="var(--wash)"/>`;});
+  selSet().forEach(si=>{const s=S[si];if(!s)return;[[s.ft0,s.ft1],...(s.tail?[[s.tail.ft0,s.tail.ft1]]:[])].forEach(([f0,f1])=>{h+=`<rect x="${sx(Math.max(x0,f0))}" y="${m.t}" width="${Math.max(0,sx(Math.min(x1,f1))-sx(Math.max(x0,f0)))}" height="${H-m.t-m.b}" fill="var(--wash)"/>`;});});
   niceTicks(lo,hi,o.yt||4).forEach(v=>{h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--grid)"/><text x="${m.l-6}" y="${sy(v)+3.5}" text-anchor="end">${o.yfmt(v)}</text>`;});
   if(o.zero)h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--axis)" stroke-width="1.5"/>`;
-  S.forEach(s=>{if(s.ft0>x0&&s.ft0<x1)h+=`<line x1="${sx(s.ft0)}" x2="${sx(s.ft0)}" y1="${m.t}" y2="${H-m.b}" stroke="${state.editing?'var(--ink2)':'var(--grid)'}" stroke-dasharray="3 3"/>`;
-    if(o.secLabels){const c=(Math.max(s.ft0,x0)+Math.min(s.ft1,x1))/2;if(s.ft1>x0&&s.ft0<x1&&sx(Math.min(s.ft1,x1))-sx(Math.max(s.ft0,x0))>16)h+=`<text x="${sx(c)}" y="${m.t-5}" text-anchor="middle" style="fill:var(--ink2);font-weight:600">S${s.id}</text>`;}});
+  S.forEach(s=>{[[s.ft0,s.ft1],...(s.tail?[[s.tail.ft0,s.tail.ft1]]:[])].forEach(([f0,f1])=>{if(f0>x0&&f0<x1)h+=`<line x1="${sx(f0)}" x2="${sx(f0)}" y1="${m.t}" y2="${H-m.b}" stroke="${state.editing?'var(--ink2)':'var(--grid)'}" stroke-dasharray="3 3"/>`;
+    if(o.secLabels){const c=(Math.max(f0,x0)+Math.min(f1,x1))/2;if(f1>x0&&f0<x1&&sx(Math.min(f1,x1))-sx(Math.max(f0,x0))>16)h+=`<text x="${sx(c)}" y="${m.t-5}" text-anchor="middle" style="fill:var(--ink2);font-weight:600">S${s.id}</text>`;}});});
   if(state.corner!==null){const c=CR[state.corner];h+=`<line x1="${sx(c.ft)}" x2="${sx(c.ft)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--ink2)"/><text x="${sx(c.ft)+4}" y="${m.t+11}" style="fill:var(--ink)">${esc(cText(c))} apex</text>`;}
   {const kk=isMet()?MFT:1;niceTicks(x0*kk,x1*kk,8).forEach(vv=>{const v=vv/kk;h+=`<text x="${sx(v)}" y="${H-6}" text-anchor="middle">${xLabel(v)}</text>`;});}
   h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${H-m.b}" y2="${H-m.b}" stroke="var(--axis)"/><g clip-path="url(#clip-${id})">`;
@@ -2322,7 +2380,7 @@ function offTotals(build,ri,nl){return Array.from({length:nl},(_,k)=>{let t=0;fo
 const OFFM=[['vd','Speed at dismount',false],['tf','Time on foot',true],['vmin','Slowest speed',false],['vr','Remount speed',false]];
 const offFmt=(key,x)=>!isFinite(x)?'—':key==='tf'?x.toFixed(1):fmtN(cvS(x));
 const offUnit=key=>key==='tf'?'s':spdU();
-function zoneSecs(z,secs){const a=secs.findIndex(s=>z.c0+1>=s.s0&&z.c0+1<s.s1),b=secs.findIndex(s=>z.c1-1>=s.s0&&z.c1-1<s.s1);const ids=[];for(let i=Math.max(0,a);i<=(b<0?a:b);i++)ids.push(`S${secs[i].id} ${secs[i].name}`);return ids.join(' + ');}
+function zoneSecs(z,secs){const a=secs.findIndex(s=>inSec(s,z.c0+1)),b=secs.findIndex(s=>inSec(s,z.c1-1));const ids=[];for(let i=Math.max(0,a);i<=(b<0?a:b);i++)ids.push(`S${secs[i].id} ${secs[i].name}`);return ids.join(' + ');}
 const evFt=s=>Math.round(cvL(interp1(s,M.G,M.ftG)));
 function zoneLabel(z,secs){return `${z.manual&&MARK_TYPES[z.type]?MARK_TYPES[z.type]+': ':''}${zoneSecs(z,secs)} · ${evFt(z.c0)}–${evFt(z.c1)} ${lenU()} along the lap`;}
 const NO_DISMOUNT='<p class="note" style="margin:2px 0 8px">No dismount found here on any lap: ridden every time (hopped), or off the bike too briefly to detect.</p>';
@@ -2429,8 +2487,8 @@ function renderDock(){if(!docked()||!M)return;
   const pl=(a,b)=>{const p=[];for(let j=0;j<NX;j++)if(FT[j]>=a-1&&FT[j]<=b+1)p.push(`${px(X[j]).toFixed(1)},${py(Y[j]).toFixed(1)}`);return p.join(' ');};
   const svg=$('dockmap');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
   let h=`<polyline points="${pl(0,FTMAX)}" fill="none" stroke="var(--axis)" stroke-width="${5*K}" stroke-linejoin="round" stroke-linecap="round"/>`;
-  selSet().forEach(si=>{if(S[si])h+=`<polyline points="${pl(S[si].ft0,S[si].ft1)}" fill="none" stroke="var(--ink2)" stroke-width="${5*K}" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/>`;});
-  S.forEach((s,i)=>{if(i===0)return;const j=idxAtFt(s.ft0);h+=`<circle cx="${px(X[j])}" cy="${py(Y[j])}" r="${2.4*K}" fill="var(--surface)" stroke="var(--ink2)" stroke-width="${K}"/>`;});
+  selSet().forEach(si=>{if(S[si])[[S[si].ft0,S[si].ft1],...(S[si].tail?[[S[si].tail.ft0,S[si].tail.ft1]]:[])].forEach(([a,b])=>{h+=`<polyline points="${pl(a,b)}" fill="none" stroke="var(--ink2)" stroke-width="${5*K}" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/>`;});});
+  S.flatMap((s,i)=>(i>0?[s.ft0]:[]).concat(s.tail?[s.tail.ft0]:[])).forEach(f=>{const j=idxAtFt(f);h+=`<circle cx="${px(X[j])}" cy="${py(Y[j])}" r="${2.4*K}" fill="var(--surface)" stroke="var(--ink2)" stroke-width="${K}"/>`;});
   CR.forEach((c,j)=>{const q=idxAtFt(c.ft),sel=state.corner===j;h+=`<circle cx="${px(X[q])}" cy="${py(Y[q])}" r="${(sel?4.5:1.8)*K}" fill="${sel?'var(--ink)':'var(--muted)'}"/>`;});
   h+=`<rect x="${px(X[0])-2*K}" y="${py(Y[0])-6*K}" width="${4*K}" height="${12*K}" fill="var(--ink)"/><g id="dockhi"></g>`;
   svg.innerHTML=h;svg.style.cursor='pointer';
@@ -2453,8 +2511,9 @@ function scrollToPicked([id,kind],o){const el=$(id);if(!el)return;let row=null;
   if(!row)return;const r=row.getBoundingClientRect();if(r.top<70||r.bottom>innerHeight-20)scrollTo({top:Math.max(0,scrollY+r.top-90),behavior:'smooth'});}
 // light up a section ({sec}), a corner ({cor}) or a point on the lap ({ft}, from the line charts) on the panel's map; null clears it
 function dockHi(o){DH=o;const g=$('dockhi');if(!g||!DG||!M)return;const {px,py,K}=DG,X=TR.gx,Y=TR.gy;let h='',cap='';
-  if(o&&o.sec!=null&&S[o.sec]){const s=S[o.sec],p=[];for(let j=0;j<NX;j++)if(FT[j]>=s.ft0-1&&FT[j]<=s.ft1+1)p.push(`${px(X[j]).toFixed(1)},${py(Y[j]).toFixed(1)}`);
-    h=`<polyline points="${p.join(' ')}" fill="none" stroke="var(--ink)" stroke-width="${7*K}" stroke-linejoin="round" stroke-linecap="round"/>`;cap=`<b>${esc(secName(o.sec))}</b>`;}
+  const pl=(a,b)=>{const p=[];for(let j=0;j<NX;j++)if(FT[j]>=a-1&&FT[j]<=b+1)p.push(`${px(X[j]).toFixed(1)},${py(Y[j]).toFixed(1)}`);return p.join(' ');};
+  if(o&&o.sec!=null&&S[o.sec]){const s=S[o.sec];h='';
+    [[s.ft0,s.ft1],...(s.tail?[[s.tail.ft0,s.tail.ft1]]:[])].forEach(([a,b])=>{h+=`<polyline points="${pl(a,b)}" fill="none" stroke="var(--ink)" stroke-width="${7*K}" stroke-linejoin="round" stroke-linecap="round"/>`;});cap=`<b>${esc(secName(o.sec))}</b>`;}
   else if(o&&o.cor!=null&&CR[o.cor]){const c=CR[o.cor],j=idxAtFt(c.ft);
     h=`<circle cx="${px(X[j])}" cy="${py(Y[j])}" r="${10*K}" fill="none" stroke="var(--ink)" stroke-width="${3*K}"/><circle cx="${px(X[j])}" cy="${py(Y[j])}" r="${3.5*K}" fill="var(--ink)"/>`;cap=`<b>${esc(cText(c))}</b>`;}
   else if(o&&o.ft!=null){const j=idxAtFt(o.ft);h=`<circle cx="${px(X[j])}" cy="${py(Y[j])}" r="${6.5*K}" fill="var(--ink)" stroke="var(--surface)" stroke-width="${2.5*K}"/>`;cap=`${uLen(FT[j])} · ${esc(secName(secAtS(ftToS(FT[j]))))}`;}
@@ -2471,12 +2530,12 @@ const csvCell=v=>{if(v==null)return '';const s=String(v);return /[",\r\n]/.test(
 const csvText=rows=>rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 const cf=(v,dp=2)=>v==null||!isFinite(v)?'':v.toFixed(dp);
 const slug=s=>String(s).replace(/[^\w\-]+/g,'_').replace(/^_+|_+$/g,'')||'rider';
-const secOfC=(secs,c)=>{const i=secs.findIndex(s=>c.s>=s.s0&&c.s<s.s1);return i<0?secs.length:i+1;};
+const secOfC=(secs,c)=>{const i=secs.findIndex(s=>inSec(s,c.s));return i<0?secs.length:i+1;};
 const cdir=c=>c.dir==='L'?'left':'right';
 function csvSections(r,secs){const Mr=r.M,inc=incFor(Mr),nl=Mr.nl;
   const rows=[['Section','Name',`Length (${lenU()})`,...Array.from({length:nl},(_,k)=>`Lap ${k+1} time (s)`),'Median (s)','Best (s)','SD (s)']];
   secs.forEach(s=>{const ts=inc.filter(k=>s.laps[k]).map(k=>s.laps[k].t);
-    rows.push([s.id,s.name,cf(cvL(s.ft1-s.ft0),1),...Array.from({length:nl},(_,k)=>s.laps[k]?cf(s.laps[k].t):''),ts.length?cf(median(ts)):'',ts.length?cf(Math.min(...ts)):'',ts.length?cf(sd(ts)):'']);});
+    rows.push([s.id,s.name,cf(cvL(sLen(s)),1),...Array.from({length:nl},(_,k)=>s.laps[k]?cf(s.laps[k].t):''),ts.length?cf(median(ts)):'',ts.length?cf(Math.min(...ts)):'',ts.length?cf(sd(ts)):'']);});
   return rows;}
 function csvCorners(r,secs){const Mr=r.M;
   const rows=[['Corner','Name','Type','Direction','Turn angle (deg)','Section',`Position on lap (${lenU()})`,'Lap',`Entry speed (${spdU()})`,`Apex speed (${spdU()})`,`Exit speed (${spdU()})`,'Time through corner (s)',Mr.hasPower?`Exit power (${wkOn()&&kgOf(r)>0?'W/kg':'W'})`:'Exit power (W, no power data)']];
@@ -2494,7 +2553,7 @@ function csvSecCmp(){const {A,B,sa,sb}=CMP,pwc=A.M.hasPower&&B.M.hasPower,bl=bas
   const rows=[['Section','Name',`Length (${lenU()})`,`${dn(A)} ${bl} (s)`,`${dn(B)} ${bl} (s)`,`Difference ${dn(B)} minus ${dn(A)} (s)`,...(pwc?[`${dn(A)} power (${pwU()})`,`${dn(B)} power (${pwU()})`]:[]),`${dn(A)} best (s)`,`${dn(B)} best (s)`,`${dn(A)} SD (s)`,`${dn(B)} SD (s)`]];
   let ta=0,tb=0;
   S.forEach((s,i)=>{const va=secVal(A,sa,i),vb=secVal(B,sb,i);ta+=va;tb+=vb;
-    rows.push([s.id,s.name,cf(cvL(s.ft1-s.ft0),1),cf(va),cf(vb),cf(vb-va),...(pwc?[pv(A,secPw(A,sa,i)),pv(B,secPw(B,sb,i))]:[]),cf(best(A,sa,i)),cf(best(B,sb,i)),cf(secSd(sa,i,A.M)),cf(secSd(sb,i,B.M))]);});
+    rows.push([s.id,s.name,cf(cvL(sLen(s)),1),cf(va),cf(vb),cf(vb-va),...(pwc?[pv(A,secPw(A,sa,i)),pv(B,secPw(B,sb,i))]:[]),cf(best(A,sa,i)),cf(best(B,sb,i)),cf(secSd(sa,i,A.M)),cf(secSd(sb,i,B.M))]);});
   rows.push(['','Sum of sections','',cf(ta),cf(tb),cf(tb-ta)]);return rows;}
 function csvCornerCmp(){const {A,B,sa}=CMP,pwc=A.M.hasPower&&B.M.hasPower,bl=basisLabel();
   const pv=(r,j)=>r.M.hasPower?(()=>{const w=cornerVal(r,j,'pexit');return isFinite(w)?(wkOn()?(w/kgOf(r)).toFixed(2):String(Math.round(w))):'';})():'';
@@ -2664,7 +2723,7 @@ function renderCmpFindings(){
 }
 // several sections picked: their times added up, lap by lap (one rider) or rider by rider (Compare / Leaderboard), with each section's own time
 function renderMultiDetail(){
-  const el=$('detail'),ids=selSet(),secs=ids.map(i=>S[i]),len=secs.reduce((a,s)=>a+s.ft1-s.ft0,0),sum=a=>a.some(v=>!isFinite(v))?NaN:a.reduce((x,y)=>x+y,0);
+  const el=$('detail'),ids=selSet(),secs=ids.map(i=>S[i]),len=secs.reduce((a,s)=>a+sLen(s),0),sum=a=>a.some(v=>!isFinite(v))?NaN:a.reduce((x,y)=>x+y,0);
   let h=`<h2>${ids.length} sections together</h2><p class="note" style="margin-top:-6px">${secs.map(s=>`S${s.id}`).join(', ')} · ${uLen(len)} in all · times added up. <b>Ctrl + click</b> (⌘ + click on a Mac) a section on the map or in a table to add or remove it.</p>`;
   if(isLb()){const rid=LB.ids,tot=rid.map((id,ri)=>sum(ids.map(i=>LB.val[ri][i]))),bt=Math.min(...tot.filter(isFinite));
     h+=`<div class="scroll"><table class="lbt"><tr><th class="l">Section</th>${rid.map(i=>`<th class="rh">${lbName(i)}</th>`).join('')}</tr>`;
@@ -2698,7 +2757,7 @@ function renderCmpDetail(){
     h+=`</table></div><p class="hint">Δ = ${bn} minus ${an}: blue = ${an} faster, red = ${bn} faster. ≈ = start lap: an estimated regular-course time when lap 1 took a different route (hover for the actual time), otherwise a standing-start or partial lap; on a last lap that ends before the lap line, an estimated full lap.</p><h3>Pick a section</h3><p class="note">Click a section on the map or a row in the table to compare it lap by lap.</p>`;
     el.innerHTML=h;return;}
   const i=state.sel,s=S[i],va=secVal(A,sa,i),vb=secVal(B,sb,i);
-  let h=`<h2>${esc(secName(i))}</h2><p class="note" style="margin-top:-6px">${uLen(s.ft1-s.ft0)} · ${basisLabel()}: ${an} ${fmt1(va)} s, ${bn} ${fmt1(vb)} s${isFinite(va-vb)?` → <b>${esc(vb>va?dn(A):dn(B))}</b> faster by ${Math.abs(vb-va).toFixed(1)} s`:''}</p>
+  let h=`<h2>${esc(secName(i))}</h2><p class="note" style="margin-top:-6px">${uLen(sLen(s))} · ${basisLabel()}: ${an} ${fmt1(va)} s, ${bn} ${fmt1(vb)} s${isFinite(va-vb)?` → <b>${esc(vb>va?dn(A):dn(B))}</b> faster by ${Math.abs(vb-va).toFixed(1)} s`:''}</p>
     <div class="scroll"><table><tr><th class="l">Lap</th><th>${swc(riderColor(a))} ${an}</th><th>${swc(riderColor(b))} ${bn}</th><th>Δ</th>${A.M.hasPower&&B.M.hasPower?`<th>${pwU()} (A / B)</th>`:''}</tr>`;
   for(let k=0;k<lapRows;k++){const x=sa[i].laps[k],y=sb[i].laps[k];const dd=x&&y?y.t-x.t:NaN;
     h+=`<tr><td class="l">L${k+1}</td><td>${x?x.t.toFixed(1):'—'}</td><td>${y?y.t.toFixed(1):'—'}</td><td style="background:${dcol(dd,3)}">${isFinite(dd)?fmtD(dd):'—'}</td>${A.M.hasPower&&B.M.hasPower?`<td>${x?pwF(A,x.pw):'—'} / ${y?pwF(B,y.pw):'—'}</td>`:''}</tr>`;}
@@ -2719,7 +2778,7 @@ function renderCmpSections(){
     <div class="scroll"><table><tr><th class="l">Section</th><th>Length</th><th>${swc(riderColor(a))} ${an}</th><th>${swc(riderColor(b))} ${bn}</th><th>Δ</th>${A.M.hasPower&&B.M.hasPower?`<th>${pwU()} A / B</th>`:''}<th>Best A</th><th>Best B</th><th>SD A</th><th>SD B</th></tr>`;
   let ta=0,tb=0;const pwc=A.M.hasPower&&B.M.hasPower;
   S.forEach((s,i)=>{const va=secVal(A,sa,i),vb=secVal(B,sb,i);ta+=va;tb+=vb;
-    h+=`<tr class="row${selSet().includes(i)?' sel':''}" data-i="${i}"><td class="l"><b>S${s.id}</b> ${esc(s.name)}</td><td class="dim">${uLen(s.ft1-s.ft0)}</td><td>${fmt1(va)}</td><td>${fmt1(vb)}</td>
+    h+=`<tr class="row${selSet().includes(i)?' sel':''}" data-i="${i}"><td class="l"><b>S${s.id}</b> ${esc(s.name)}</td><td class="dim">${uLen(sLen(s))}</td><td>${fmt1(va)}</td><td>${fmt1(vb)}</td>
       <td style="background:${dcol(ds[i],dm)};font-weight:600">${isFinite(ds[i])?fmtD(ds[i]):'—'}</td>${pwc?`<td class="dim">${pwF(A,secPw(A,sa,i))} / ${pwF(B,secPw(B,sb,i))}</td>`:''}<td class="dim">${fmt1(best(A,sa,i))}</td><td class="dim">${fmt1(best(B,sb,i))}</td><td class="dim">${secSd(sa,i,A.M).toFixed(1)}</td><td class="dim">${secSd(sb,i,B.M).toFixed(1)}</td></tr>`;});
   h+=`<tr><td class="l"><b>Sum of sections</b></td><td></td><td><b>${fmtT(ta)}</b></td><td><b>${fmtT(tb)}</b></td><td style="font-weight:700">${isFinite(tb-ta)?fmtD(tb-ta):'—'}</td><td colspan="${pwc?5:4}"></td></tr></table></div>`;
   const el=$('cmpsec');el.innerHTML=h;el.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>selectSection(+r.dataset.i));
@@ -2916,7 +2975,7 @@ function renderLbSections(){
   let h=`<h2>Section leaderboard</h2><p class="note" style="margin-top:-4px">Each ${entW(1)}'s ${basisLabel()} through every section. The <b>outlined bold</b> cell is the fastest; the others are shaded red by how far they are behind it. Click a row to see it on the map and lap by lap.</p>
     <div class="scroll"><table class="lbt"><tr><th class="l">Section</th><th>Length</th>${ids.map(i=>`<th class="rh">${lbName(i)}</th>`).join('')}<th class="l">Fastest</th><th>Spread</th></tr>`;
   S.forEach((s,i)=>{const b=LB.best[i],vs=LB.val.map(a=>a[i]).filter(isFinite);
-    h+=`<tr class="row${selSet().includes(i)?' sel':''}" data-i="${i}"><td class="l"><b>S${s.id}</b> ${esc(s.name)}</td><td class="dim">${uLen(s.ft1-s.ft0)}</td>`;
+    h+=`<tr class="row${selSet().includes(i)?' sel':''}" data-i="${i}"><td class="l"><b>S${s.id}</b> ${esc(s.name)}</td><td class="dim">${uLen(sLen(s))}</td>`;
     ids.forEach((id,ri)=>{const v=LB.val[ri][i];if(!isFinite(v)){h+=`<td class="muted" title="No time here: this ${entW(1)} did not ride this part of the reference course">—</td>`;return;}
       const win=LB.wins[i].includes(ri),g=v-b;
       h+=`<td class="${win?'lbbest':''}" style="background:${win?diverge(-.55,true):shade01(g/Math.max(1.2,.07*b))}" title="${esc(dn(RIDERS[id]))}: ${v.toFixed(2)} s${win?' (fastest)':' (+'+g.toFixed(2)+' s)'}">${v.toFixed(1)}</td>`;});
@@ -2955,7 +3014,7 @@ function renderLbDetail(){
     h+=`</table></div><p class="hint">Outlined = fastest full lap of that number. ≈ = start lap: an estimated regular-course time when lap 1 took a different route (hover for the actual time), otherwise a standing-start or partial lap; on a last lap that ends before the lap line, an estimated full lap.</p><h3>Pick a section</h3><p class="note">Click a section on the map or a row in the leaderboard to see every ${entW(1)}'s time through it, lap by lap.</p>`;
     el.innerHTML=h;return;}
   const i=state.sel,s=S[i],b=LB.best[i];
-  let h=`<h2>${esc(secName(i))}</h2><p class="note" style="margin-top:-6px">${uLen(s.ft1-s.ft0)} · fastest on ${basisLabel()}: ${LB.wins[i].length?LB.wins[i].map(ri=>esc(dn(RIDERS[ids[ri]]))).join(' / ')+' '+fmt1(b)+' s':'none'}</p>
+  let h=`<h2>${esc(secName(i))}</h2><p class="note" style="margin-top:-6px">${uLen(sLen(s))} · fastest on ${basisLabel()}: ${LB.wins[i].length?LB.wins[i].map(ri=>esc(dn(RIDERS[ids[ri]]))).join(' / ')+' '+fmt1(b)+' s':'none'}</p>
     <div class="scroll"><table class="lbt"><tr>${head}</tr>`;
   for(let k=0;k<mx;k++){const v=ids.map(id=>{const l=LB.secs[id][i].laps[k];return l?l.t:NaN;}),bk=Math.min(...v.filter(isFinite));
     h+=`<tr><td class="l">L${k+1}</td>${v.map(x=>isFinite(x)?`<td class="${x===bk?'lbbest':''}">${x.toFixed(1)}</td>`:'<td class="muted">—</td>').join('')}</tr>`;}
@@ -2987,7 +3046,7 @@ function renderLbCharts(){
 /* leaderboard CSV */
 function csvSecLb(){const ids=LB.ids,bl=basisLabel();
   const rows=[['Section','Name',`Length (${lenU()})`,...ids.map(i=>`${dn(RIDERS[i])} ${bl} (s)`),'Fastest','Fastest time (s)','Spread (s)']];
-  S.forEach((s,i)=>{const vs=LB.val.map(a=>a[i]).filter(isFinite);rows.push([s.id,s.name,cf(cvL(s.ft1-s.ft0),1),...ids.map((id,ri)=>cf(LB.val[ri][i])),LB.wins[i].map(ri=>dn(RIDERS[ids[ri]])).join(' / '),cf(LB.best[i]),vs.length>1?cf(Math.max(...vs)-Math.min(...vs)):'']);});
+  S.forEach((s,i)=>{const vs=LB.val.map(a=>a[i]).filter(isFinite);rows.push([s.id,s.name,cf(cvL(sLen(s)),1),...ids.map((id,ri)=>cf(LB.val[ri][i])),LB.wins[i].map(ri=>dn(RIDERS[ids[ri]])).join(' / '),cf(LB.best[i]),vs.length>1?cf(Math.max(...vs)-Math.min(...vs)):'']);});
   rows.push(['','Sum of sections (shared sections only)','',...ids.map((id,ri)=>LB.comp.length?cf(LB.sum[ri]):''),'Ideal lap (best of everyone)',LB.comp.length?cf(LB.ideal):'','']);
   rows.push(['','Sections won','',...ids.map((id,ri)=>LB.nwin[ri]),'','','']);return rows;}
 function csvCornerLb(){const ids=LB.ids,bl=basisLabel();
@@ -3149,14 +3208,15 @@ let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!M)
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>renderAll());
 
 /* ---- preloaded report ---- */
-if(window.CX_PRELOAD){
-  const pr=window.CX_PRELOAD;state.secMode=pr.secMode||'auto';state.units=pr.units==='met'?'met':'imp';state.lapColors=['distinct','spectrum'].includes(pr.lapColors)?pr.lapColors:'auto';state.cmpLaps=pr.cmpLaps!==false;state.showHR=!!pr.showHR;state.entries=['riders','races'].includes(pr.entries)?pr.entries:'auto';if(pr.rp){if(RP_SPEEDS.includes(+pr.rp.speed))RP.speed=+pr.rp.speed;RP.whole=!!pr.rp.whole;RP.sync=pr.rp.sync!==false;}
+function applyPreload(pr){
+  RIDERS=[];PRIMARY=0;COURSE.lapLine=null;COURSE.lapHeading=null;COURSE.lapSplit='auto';COURSE.lap1='line';state.secMode=pr.secMode||'auto';state.units=pr.units==='met'?'met':'imp';state.lapColors=['distinct','spectrum'].includes(pr.lapColors)?pr.lapColors:'auto';state.cmpLaps=pr.cmpLaps!==false;state.showHR=!!pr.showHR;state.entries=['riders','races'].includes(pr.entries)?pr.entries:'auto';if(pr.rp){if(RP_SPEEDS.includes(+pr.rp.speed))RP.speed=+pr.rp.speed;RP.whole=!!pr.rp.whole;RP.sync=pr.rp.sync!==false;}
   if(pr.v===2){pr.riders.forEach(q=>{RIDERS.push({name:q.name,file:q.file,RAW:q.raw,opt:q.opt||{startSec:null,finishSec:null},M:null,err:null,sysLb:q.sysLb||null});});
     PRIMARY=pr.primary||0;state.useWeight=!!pr.useWeight;Object.assign(COURSE,pr.course||{});state.view=pr.view!=null?pr.view:0;if(pr.cmp)state.cmp=pr.cmp;}
   else{RIDERS.push({name:riderName(pr.file,1),file:pr.file,RAW:pr.raw,opt:{startSec:(pr.opt||{}).startSec??null,finishSec:(pr.opt||{}).finishSec??null},M:null,err:null});COURSE.lapLine=(pr.opt||{}).lapLine||null;}
   run(pr.user);
 }
-window.CXApp={get COURSE(){return COURSE;},replay:{seek:t=>{if(!RP.ents.length)rpBuild();RP.on=true;RP.t=Math.max(0,Math.min(RP.dur,t));rpUpdate();return rpSnap();},play:()=>rpPlay(true),pause:()=>rpPlay(false),reset:rpReset,snap:rpSnap,get dur(){return RP.dur;},get state(){return {on:RP.on,playing:RP.playing,t:RP.t,speed:RP.speed,whole:RP.whole,n:RP.ents.length};},setWhole:v=>{RP.whole=!!v;RP.t=0;rpBuild();rpUI();}},get LB(){return LB;},run:(...a)=>run(...a),get mapGeom(){return mapGeom;},ED,commitDraw,stepEnd,updateDraw,get USER(){return USER;},handleBuffer:(buf,name)=>{const pf=parseFit(buf);RIDERS=[];PRIMARY=0;COURSE.lapLine=null;COURSE.lapHeading=null;COURSE.lapSplit='auto';state.view=0;addRiderRaw(rawFrom(pf),name);return run();},
+if(window.CX_PRELOAD)applyPreload(window.CX_PRELOAD);
+window.CXApp={nudgeLapLine,setWrap:v=>{WRAP=!!v;renderAll();},get WRAP(){return WRAP;},sLen,openFiles:(fs,append)=>handleFiles(fs,append),get COURSE(){return COURSE;},replay:{seek:t=>{if(!RP.ents.length)rpBuild();RP.on=true;RP.t=Math.max(0,Math.min(RP.dur,t));rpUpdate();return rpSnap();},play:()=>rpPlay(true),pause:()=>rpPlay(false),reset:rpReset,snap:rpSnap,get dur(){return RP.dur;},get state(){return {on:RP.on,playing:RP.playing,t:RP.t,speed:RP.speed,whole:RP.whole,n:RP.ents.length};},setWhole:v=>{RP.whole=!!v;RP.t=0;rpBuild();rpUI();}},get LB(){return LB;},run:(...a)=>run(...a),get mapGeom(){return mapGeom;},ED,commitDraw,stepEnd,updateDraw,get USER(){return USER;},handleBuffer:(buf,name)=>{const pf=parseFit(buf);RIDERS=[];PRIMARY=0;COURSE.lapLine=null;COURSE.lapHeading=null;COURSE.lapSplit='auto';state.view=0;addRiderRaw(rawFrom(pf),name);return run();},
   addBuffer:(buf,name)=>{addRiderRaw(rawFrom(parseFit(buf)),name);return run();},
   addRaw:(raw,name)=>{addRiderRaw(raw,name,name);return run();},
   // tests: start a fresh analysis from already-parsed series (same as handleBuffer, without the FIT step)

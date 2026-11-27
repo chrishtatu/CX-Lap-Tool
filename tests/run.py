@@ -69,6 +69,8 @@ def run_case(chrome, path, verbose):
         for fx in m.group(1).split():
             fp = os.path.join(HERE, 'fixtures', fx + '.fit')
             if not os.path.exists(fp):
+                fp = os.path.join(HERE, 'fixtures', fx + '.html')  # a saved report
+            if not os.path.exists(fp):
                 print(f'SKIP  {name}  (needs tests/fixtures/{fx}.fit)')
                 return 0, 0, 1
             fixtures[fx] = base64.b64encode(open(fp, 'rb').read()).decode()

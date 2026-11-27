@@ -40,6 +40,9 @@ a different venue, a shortcut or extra loop on lap 1, a start past or before the
 | `15_save_in_browser` | "Save my sections in this browser": saved and reopened on "Mine" when on, Forget, nothing stored when off but kept through re-runs, saved again when turned back on; a lap line picked with "Move lap line" saved, restored on the next file, forgotten by "Use start position" |
 | `16_section_editor` | S splits where you point; dragging onto or past a boundary merges; picking a section in the list switches to Adjust and zooms to it; arrow keys move its end / start and merge when they pass a boundary |
 | `17_multi_rider_charts` | three riders: rider menu above the charts, a third rider on the Compare charts, switching riders from the chart menu, unticking riders and picking the zero line in the Leaderboard, stacked corner chart (both measures, click to pick) |
+| `20_lap1_at_line` | grid 100 m before the line: run-in cut off lap 1 and shown separately, lap 1 a normal lap counted in the stats, nudging the lap line, the "keep the run-in" setting, no option when the grid is on the line |
+| `21_wrap_section` | last + first section joined across the lap line: times add up, length, corners, drawn in two parts, editor checkbox, kept in a saved report and restored by opening it, Compare and Leaderboard |
+| `22_map_lapline_zoom` | Ctrl + scroll zooms the map and Shift + drag pans it (even from a section line); "Move lap line" is available while editing sections and returns to the editor |
 | `18_multi_select` | Ctrl + click several sections: added-up section card (one rider, Compare, Leaderboard), "Selected" row, shading, Clear selection and Esc; side-by-side average corner time with spread lines |
 
 ## Real races (`local/`, not committed)
@@ -49,6 +52,7 @@ when the files aren't there. See `fixtures/README.md`.
 | Case | What it checks |
 |---|---|
 | `10_regression_real_races` | exact numbers for West Hill and Treehouse; Treehouse's real shortcut lap 1; a different venue rejected |
+| `19_old_report` | a real report saved by an older version opens in this one with its 29 sections; a non-report .html is refused (needs `mansfield.fit` and `mansfield_report.html`) |
 | `11_warped_real_rides` | copies of West Hill, time-warped, on other days, with detours and shortcuts, changed first laps, late start, teammates |
 
 ## Adding a case

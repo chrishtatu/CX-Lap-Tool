@@ -30,6 +30,7 @@ const lapsNear=(label,M,want,from,tol)=>check(label,want.slice(from).every((t,k)
 {// grid 100 m before the lap line (lap line picked on the map)
   const R=synthRace({startAt:-100}),c=SYNTH_COURSE.P[0],kx=Math.PI/180*6371000*Math.cos(40*Math.PI/180),ky=Math.PI/180*6371000;
   A.loadRaw(R,'start before');
+  A.COURSE.lap1='grid'; // this block is about keeping the run-in in lap 1 (the default cuts it off; see 20_lap1_at_line)
   check('start before the line, no lap line set: the grid is the line',A.M.lapSum[0].adj==null&&A.M.nl===6);
   A.COURSE.lapLine={lat:40+c.y/ky,lon:-75+c.x/kx};A.COURSE.lapHeading=null;A.run();
   const M=A.M,l=M.lapSum[0];
@@ -44,4 +45,4 @@ const lapsNear=(label,M,want,from,tol)=>check(label,want.slice(from).every((t,k)
   // replay with "Sync different lap": lap 1's dot leaves the line with the others
   const s30=A.replay.seek(30),p0=s30.find(o=>o.id==='lap0'),p2=s30.find(o=>o.id==='lap2');
   check('replay: lap 1 dot keeps level with the other laps',p0&&p2&&p0.vis&&Math.abs(p0.s-p2.s)<40,p0&&`${p0.s|0} vs ${p2.s|0}`);
-  A.COURSE.lapLine=null;}
+  A.COURSE.lapLine=null;A.COURSE.lap1='line';}

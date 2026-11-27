@@ -81,6 +81,8 @@ Both can be overridden in Settings or by dragging the trim timeline.
 4. **Splitting:** walk forward picking the crossing nearest one lap-length on. Lap 1 gets a much wider window, 0.3 to 1.3 laps, because start routes vary and the lap line may be picked partway round the course (ahead of the start) or behind the grid; within it the pass nearest a full lap wins, so a pass of the line area mid-lap doesn't cut lap 1 short. A trailing partial lap is kept when the finish is short of the line.
 5. **Finish away from the line:** a finish past the line needs nothing: the last lap is timed where it passes the line, and the rest (`M.trailing`) isn't a lap. A finish *before* the line, by up to 30% of a lap, leaves the last lap short. It keeps its real time to the finish (`time`), and gets an estimated full lap (`adj`) = that + the median time of the full laps from the finish position to the line (`diff = [{kind:'finish', est}]`). Comparisons use the estimate, marked "≈"; it never counts as the fastest lap or in typical-lap stats. Further short than 30% (a rider pulled mid-lap), the last lap stays partial with no lap time.
 
+6. **Grid before the lap line (`lead`, `M.runIn`):** the rider passes the line soon after the start, within 30% of a lap. By default (`COURSE.lap1='line'`, Settings: "Lap 1 starts at the lap line") lap 1 starts at that first crossing: `tstart` is the time at position 0, so the run-in belongs to no lap, lap 1 is line to line like the others, and it counts in the stats by default (`state.runInOn` sets that once). The run-in is kept as `M.runIn = {t, len}` and shown in a banner. Race time is unchanged. With `lap1='grid'` lap 1 keeps the run-in and gets the estimate described in §6. The lap line is moved with "Pick lap line on map" or the nudge buttons (`nudgeLapLine(d)`: the new line is the point d m along the reference line, wrapping round the lap).
+
 *Optional:* `COURSE.lapSplit='device'` uses the Garmin's own lap button presses instead (`devMarks`). This only works if the button was pressed at the same spot every lap, and the app warns when lap lengths disagree.
 
 *Set by hand:* `COURSE.lapSplit='manual'` uses lap ends the user sets for each rider (`r.opt.laps`, seconds into the file). This is the fix when neither the lap line nor the device markers split the race correctly.
@@ -120,6 +122,9 @@ This is a dynamic-programming search over candidate cut points every 4 m:
 - **Names:** `nameSection` gives each section a plain-words name from what's in it: climb, descent, fast straight, technical (n turns), hairpin, run-up, and so on.
 
 *Why DP instead of fixed-length chunks:* fixed chunks cut through corners. The cost function encodes what a rider means by "a section".
+
+### A section across the lap line (`WRAP`, `s.tail`)
+Cuts live on 0…`Lref`, so a start/finish straight with the lap line in the middle is always two pieces: the last section and the first. "Last + first section are one" in the section editor (`WRAP`, saved with the sections as `wrap`, in exports and reports) joins them: `computeSections` pops the last piece and puts it on the first as `tail = {s0, s1, ft0, ft1}`. The section's time on a lap is the end of that lap plus the start of the *same* lap (not the next lap's start), so every lap's sections still add up to its lap time and lap 1 needs no special case. Other fields combine too (power weighted by time, min/max speeds, length). Code that walks sections uses `sLen(s)` for the length, `inSec(s, x)` for "is position x in it", and draws `[ft0, ft1]` plus the tail wherever a section is drawn (map, dock map, chart shading, boundaries). Picking one shows the whole lap on the charts. Only "My sections" can wrap (the automatic set never does), and only with at least three pieces. Editor limits: the tail's start is an ordinary boundary handle; there is no ✕ for it (untick the box instead).
 
 ### User sections
 Editing opens in **Adjust**. Clicking a section in the list picks it (`editSelect`): the map zooms to it (`zoomToSpan`), and its start and end move with their handles or the arrow keys (→ ← the end, Shift + → ← the start, 3 m a press, `nudgePicked`). A boundary can be moved past its neighbours (`moveCut`/`cutPlan`): the sections it passes over merge into the one being stretched, and landing on a boundary (within 8 m) merges onto it. Names follow `namesFor`: a section keeps the name of the old one with the same start, else the same end; typed names stay, automatic ones are worked out again. **S** adds a boundary where the pointer is on the map or a chart (`ED.hover`, `splitAtCursor`). "Draw in order" is for building sections from scratch.
@@ -176,6 +181,8 @@ Overlapping or close-together stretches (within 30 m) are merged so no time is c
 - **Saved reports:** `saveReport` re-serialises the running app. It takes its own CSS, HTML and script (`STYLE_HTML`, `ROOT_HTML`, `APP_SRC`) and writes a new file with a `window.CX_PRELOAD = {...}` block holding the raw series and settings for the riders you ticked. On load, the preload block is read and everything is **re-analysed from raw data**, so a report always matches the current engine. Old report formats still load.
   - Any `</script>` inside the data is escaped so it can't end the script tag early.
   - Anything user-typed (names, file names) goes through `esc()` before it touches HTML.
+- **Opening a saved report in the running app:** a report is just `window.CX_PRELOAD={...};` followed by the app, so any version's report can be read by this one: drop or choose the `.html` (`isReport`, `parseReport`, `openReport`). The JSON is cut out of the text (never executed), checked for ride data, and passed to `applyPreload`, the same function used at start-up. The report's own sections win over anything this browser remembers (`loadUser`). "Import" in the section editor also takes a report, using just its sections. Sections can also be moved with Export (`my_sections.json`: cuts, names, corner names, marks, wrap) and Import.
+  - A literal `</script>` must never appear in the app's source (it would end the script tag); write `'<'+'/script>'`.
 
 ## 9. Units
 
@@ -206,6 +213,7 @@ Run the suite after any change. Engine changes in particular can shift numbers i
 
 ## 12. Known limitations
 
+- **Section across the lap line:** the time is the end of a lap plus the start of the same lap, not one continuous stretch; it is the same thing on every lap, so comparisons are fair, but it is not a single timed effort. Lap 1 is the same, with the run-in cut off.
 - **Lap splitting:** a manual start far from the natural lap line can confuse lap splitting on courses that cross themselves near the line.
 - **First-lap estimate:** uses the plain median of other laps, not scaled to lap 1's overall pace.
 - **Device laps:** only meaningful when the lap button was pressed in the same spot each lap.
